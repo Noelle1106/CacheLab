@@ -22,6 +22,52 @@ int is_transpose(int M, int N, int A[N][M], int B[M][N]);
 char transpose_submit_desc[] = "Transpose submission";
 void transpose_submit(int M, int N, int A[N][M], int B[M][N])
 {
+    if (M != N) {
+        for (int r = 0; r < N; r += 24)
+            for (int c = 0; c < M; c += 8)
+                for (int i = r; i < N && i < r+24; ++i)
+                    for (int j = c; j < M && j < c+8; ++j)
+                        B[j][i] = A[i][j];
+        return;
+    }
+    for (int r = 0; r < N; r += 8) {
+        for (int c = 0; c < M; c += 8) {
+            if (N == 64 && M == 64) {
+                /* Stage the upper-right quadrant in B to avoid conflicts. */
+                for (int i = 0; i < 4; ++i) {
+                    int a0=A[r+i][c], a1=A[r+i][c+1], a2=A[r+i][c+2], a3=A[r+i][c+3];
+                    int a4=A[r+i][c+4], a5=A[r+i][c+5], a6=A[r+i][c+6], a7=A[r+i][c+7];
+                    B[c][r+i]=a0; B[c+1][r+i]=a1; B[c+2][r+i]=a2; B[c+3][r+i]=a3;
+                    B[c][r+i+4]=a4; B[c+1][r+i+4]=a5; B[c+2][r+i+4]=a6; B[c+3][r+i+4]=a7;
+                }
+                for (int j = 0; j < 4; ++j) {
+                    int a0=A[r+4][c+j], a1=A[r+5][c+j], a2=A[r+6][c+j], a3=A[r+7][c+j];
+                    int t0=B[c+j][r+4], t1=B[c+j][r+5], t2=B[c+j][r+6], t3=B[c+j][r+7];
+                    B[c+j][r+4]=a0; B[c+j][r+5]=a1; B[c+j][r+6]=a2; B[c+j][r+7]=a3;
+                    B[c+j+4][r]=t0; B[c+j+4][r+1]=t1; B[c+j+4][r+2]=t2; B[c+j+4][r+3]=t3;
+                }
+                for (int i = 4; i < 8; ++i)
+                    for (int j = 4; j < 8; ++j)
+                        B[c+j][r+i]=A[r+i][c+j];
+            } else {
+                int rend = r+8 < N ? r+8 : N;
+                int cend = c+8 < M ? c+8 : M;
+                for (int i = r; i < rend; ++i) {
+                    int diagonal = 0;
+                    int defer = -1;
+                    for (int j = c; j < cend; ++j) {
+                        if (M == N && i == j) {
+                            diagonal = A[i][j];
+                            defer = j;
+                        } else {
+                            B[j][i] = A[i][j];
+                        }
+                    }
+                    if (defer >= 0) B[defer][i] = diagonal;
+                }
+            }
+        }
+    }
 }
 
 /*
